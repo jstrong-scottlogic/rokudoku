@@ -1,5 +1,14 @@
 {
+  "name": "rokudoku",
+  "version": "1.0.0",
+  "description": "6x6 Sudoku Game",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist"
+  },
   "devDependencies": {
     "typescript": "^5.9.3"
   }
 }
+

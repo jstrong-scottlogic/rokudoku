@@ -31,7 +31,6 @@ h1 {
     grid-template-columns: repeat(6, 1fr);
     gap: 0;
     border: 3px solid #333;
-    margin-bottom: 1.5rem;
     width: fit-content;
     margin-left: auto;
     margin-right: auto;
@@ -123,11 +122,24 @@ h1 {
     border-bottom: 3px solid #333;
 }
 
-.controls {
+.top-controls {
     display: flex;
-    justify-content: center;
+    gap: 0.5rem;
+    margin-top: 1rem;
+    margin-bottom: 1rem;
+    width: fit-content;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.bottom-controls {
+    display: flex;
+    justify-content: space-between;
     align-items: center;
-    gap: 1rem;
+    gap: 2rem;
+    width: fit-content;
+    margin-left: auto;
+    margin-right: auto;
 }
 
 .number-buttons {
@@ -165,9 +177,24 @@ h1 {
     transform: scale(0.95);
 }
 
-.toggle-btn,
+.hint-btn,
+.toggle-btn {
+    width: 180px;
+    height: 50px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border: 2px solid #667eea;
+    background-color: white;
+    color: #667eea;
+    border-radius: 0.5rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    padding: 0;
+}
+
 .clear-btn,
-.hint-btn {
+.undo-btn {
     width: 50px;
     height: 50px;
     display: flex;
@@ -182,17 +209,19 @@ h1 {
     padding: 0;
 }
 
+.hint-btn:hover,
 .toggle-btn:hover,
 .clear-btn:hover,
-.hint-btn:hover {
+.undo-btn:hover {
     background-color: #667eea;
     color: white;
     transform: scale(1.05);
 }
 
+.hint-btn:active,
 .toggle-btn:active,
 .clear-btn:active,
-.hint-btn:active {
+.undo-btn:active {
     transform: scale(0.95);
 }
 
@@ -201,9 +230,23 @@ h1 {
     color: white;
 }
 
+.undo-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+.undo-btn:disabled:hover {
+    background-color: white;
+    color: #667eea;
+    transform: none;
+}
+
 .hint-message {
     position: relative;
     margin-top: 1rem;
+    margin-left: auto;
+    margin-right: auto;
+    max-width: 400px;
     padding: 1rem 2.5rem 1rem 1rem;
     background-color: #c8e6c9;
     border: 2px solid #4caf50;
