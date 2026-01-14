@@ -1,0 +1,250 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.container {
+    background: white;
+    padding: 2rem;
+    border-radius: 1rem;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+}
+
+h1 {
+    text-align: center;
+    margin-bottom: 1.5rem;
+    color: #333;
+}
+
+#sudoku-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 0;
+    border: 3px solid #333;
+    margin-bottom: 1.5rem;
+    width: fit-content;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+.cell {
+    width: 60px;
+    height: 60px;
+    border: 1px solid #ccc;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 1.5rem;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background-color 0.2s;
+    user-select: none;
+    position: relative;
+}
+
+.cell-notes {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    left: 2px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    font-size: 0.6rem;
+    font-weight: normal;
+    color: #888;
+    line-height: 1;
+}
+
+.cell-note {
+    text-align: center;
+}
+
+.cell:hover {
+    background-color: #f0f0f0;
+}
+
+.cell.selected {
+    background-color: #a8d5ff;
+}
+
+.cell.given {
+    background-color: #e8e8e8;
+    color: #333;
+    cursor: default;
+}
+
+.cell.given:hover {
+    background-color: #e8e8e8;
+}
+
+.cell.error {
+    background-image:
+        repeating-linear-gradient(
+            45deg,
+            transparent,
+            transparent 5px,
+            rgba(255, 0, 0, 0.3) 5px,
+            rgba(255, 0, 0, 0.3) 7px
+        );
+}
+
+.cell.error.user-error {
+    color: #d32f2f;
+}
+
+.cell.hint {
+    outline: 3px solid #4caf50;
+    outline-offset: -3px;
+}
+
+.cell.dimmed {
+    opacity: 0.3;
+}
+
+/* Thick right border after column 3 (for 3x2 blocks) */
+.cell:nth-child(6n+3) {
+    border-right: 3px solid #333;
+}
+
+/* Thick bottom borders after rows 2 and 4 (for 3x2 blocks) */
+.cell:nth-child(n+7):nth-child(-n+12),
+.cell:nth-child(n+19):nth-child(-n+24) {
+    border-bottom: 3px solid #333;
+}
+
+.controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 1rem;
+}
+
+.number-buttons {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem;
+}
+
+.action-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.number-btn {
+    width: 50px;
+    height: 50px;
+    font-size: 1.25rem;
+    font-weight: bold;
+    border: 2px solid #667eea;
+    background-color: white;
+    color: #667eea;
+    border-radius: 0.5rem;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.number-btn:hover {
+    background-color: #667eea;
+    color: white;
+    transform: scale(1.05);
+}
+
+.number-btn:active {
+    transform: scale(0.95);
+}
+
+.toggle-btn,
+.clear-btn,
+.hint-btn {
+    width: 50px;
+    height: 50px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border: 2px solid #667eea;
+    background-color: white;
+    color: #667eea;
+    border-radius: 0.5rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    padding: 0;
+}
+
+.toggle-btn:hover,
+.clear-btn:hover,
+.hint-btn:hover {
+    background-color: #667eea;
+    color: white;
+    transform: scale(1.05);
+}
+
+.toggle-btn:active,
+.clear-btn:active,
+.hint-btn:active {
+    transform: scale(0.95);
+}
+
+.toggle-btn.active {
+    background-color: #667eea;
+    color: white;
+}
+
+.hint-message {
+    position: relative;
+    margin-top: 1rem;
+    padding: 1rem 2.5rem 1rem 1rem;
+    background-color: #c8e6c9;
+    border: 2px solid #4caf50;
+    border-radius: 0.5rem;
+    color: #2e7d32;
+    font-weight: 600;
+    text-align: center;
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: max-height 0.3s ease, opacity 0.3s ease, padding 0.3s ease;
+    padding: 0 2.5rem 0 0;
+}
+
+.hint-message.visible {
+    max-height: 100px;
+    opacity: 1;
+    padding: 1rem 2.5rem 1rem 1rem;
+}
+
+.hint-close {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    width: 20px;
+    height: 20px;
+    background: none;
+    border: none;
+    color: #1b5e20;
+    font-size: 1.2rem;
+    font-weight: bold;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    display: none;
+}
+
+.hint-message.visible .hint-close {
+    display: block;
+}
+
+.hint-close:hover {
+    color: #0d3d13;
+}
