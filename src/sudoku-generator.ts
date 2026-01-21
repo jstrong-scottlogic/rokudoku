@@ -1,133 +1,162 @@
-// Sudoku puzzle generator using constraint propagation (adapted from Norvig's approach)
+import { isValidPlacement, convertToSudokuGrid } from './sudoku-utils';
+import { LogicalSolver } from './sudoku-solver';
+
+/**
+ * Sudoku puzzle generator using backtracking with logical solvability validation.
+ * Generates complete 6x6 Sudoku grids and removes clues strategically while ensuring
+ * unique solutions and logical solvability.
+ */
 export class SudokuGenerator {
-    private digits = '123456';
-    private rows = 'ABCDEF';
-    private cols = '123456';
-    private squares: string[];
-    private unitlist: string[][];
-    private units: Map<string, string[][]>;
-    private peers: Map<string, Set<string>>;
-
-    constructor() {
-        this.squares = this.cross(this.rows, this.cols);
-        this.unitlist = this.createUnitList();
-        this.units = this.createUnits();
-        this.peers = this.createPeers();
+    /**
+     * Generates a complete, valid Sudoku puzzle with the specified minimum number of clues.
+     * The generated puzzle is guaranteed to have a unique solution and be solvable using
+     * only logical deduction (no guessing required).
+     *
+     * @param minClues Minimum number of given clues (default: 12)
+     * @returns Object containing the puzzle (with zeros for empty cells) and complete solution
+     */
+    generatePuzzle(minClues: number = 12): { puzzle: number[][], solution: number[][] } {
+        const solution = this.generateCompleteSolution();
+        const puzzle = this.createPuzzleWithLogic(solution, minClues);
+        return { puzzle, solution };
     }
 
-    private cross(a: string, b: string): string[] {
-        const result: string[] = [];
-        for (const charA of a) {
-            for (const charB of b) {
-                result.push(charA + charB);
-            }
-        }
-        return result;
-    }
+    /**
+     * Generates a complete 6x6 Sudoku solution using backtracking.
+     * Randomly shuffles numbers to ensure variety across generated puzzles.
+     *
+     * @returns Complete 6x6 grid filled with valid Sudoku solution
+     */
+    private generateCompleteSolution(): number[][] {
+        const grid = Array(6).fill(0).map(() => Array(6).fill(0));
 
-    private createUnitList(): string[][] {
-        const units: string[][] = [];
+        const fillGrid = (pos: number): boolean => {
+            if (pos === 36) return true; // All 36 cells filled
 
-        // Column units
-        for (const c of this.cols) {
-            units.push(this.cross(this.rows, c));
-        }
+            const row = Math.floor(pos / 6);
+            const col = pos % 6;
 
-        // Row units
-        for (const r of this.rows) {
-            units.push(this.cross(r, this.cols));
-        }
+            // Shuffle numbers for randomness
+            const numbers = this.shuffled([1, 2, 3, 4, 5, 6]);
 
-        // Block units (3x2 blocks: 3 wide, 2 tall)
-        const rowGroups = ['AB', 'CD', 'EF'];
-        const colGroups = ['123', '456'];
-        for (const rs of rowGroups) {
-            for (const cs of colGroups) {
-                units.push(this.cross(rs, cs));
-            }
-        }
-
-        return units;
-    }
-
-    private createUnits(): Map<string, string[][]> {
-        const units = new Map<string, string[][]>();
-        for (const s of this.squares) {
-            const squareUnits = this.unitlist.filter(u => u.includes(s));
-            units.set(s, squareUnits);
-        }
-        return units;
-    }
-
-    private createPeers(): Map<string, Set<string>> {
-        const peers = new Map<string, Set<string>>();
-        for (const s of this.squares) {
-            const squareUnits = this.units.get(s) || [];
-            const peerSet = new Set<string>();
-            for (const unit of squareUnits) {
-                for (const peer of unit) {
-                    if (peer !== s) {
-                        peerSet.add(peer);
-                    }
+            for (const num of numbers) {
+                if (isValidPlacement(grid, row, col, num)) {
+                    grid[row][col] = num;
+                    if (fillGrid(pos + 1)) return true;
+                    grid[row][col] = 0; // Backtrack
                 }
             }
-            peers.set(s, peerSet);
-        }
-        return peers;
-    }
-
-    private eliminate(values: Map<string, string>, s: string, d: string): Map<string, string> | false {
-        if (!values.get(s)?.includes(d)) {
-            return values;
-        }
-
-        values.set(s, values.get(s)!.replace(d, ''));
-
-        // If a square has no values, it's a contradiction
-        if (values.get(s)!.length === 0) {
             return false;
-        }
+        };
 
-        // If a square has only one value, eliminate it from peers
-        if (values.get(s)!.length === 1) {
-            const d2 = values.get(s)!;
-            const peers = this.peers.get(s)!;
-            for (const s2 of peers) {
-                const result = this.eliminate(values, s2, d2);
-                if (result === false) {
-                    return false;
-                }
-            }
-        }
-
-        // If a unit has only one place for a value, put it there
-        const units = this.units.get(s)!;
-        for (const u of units) {
-            const dplaces = u.filter(s => values.get(s)?.includes(d));
-            if (dplaces.length === 0) {
-                return false;
-            } else if (dplaces.length === 1) {
-                const result = this.assign(values, dplaces[0], d);
-                if (result === false) {
-                    return false;
-                }
-            }
-        }
-
-        return values;
+        fillGrid(0);
+        return grid;
     }
 
-    private assign(values: Map<string, string>, s: string, d: string): Map<string, string> | false {
-        const otherValues = values.get(s)!.replace(d, '');
-        for (const d2 of otherValues) {
-            const result = this.eliminate(values, s, d2);
-            if (result === false) {
-                return false;
+    /**
+     * Validates that a puzzle has exactly one unique solution.
+     * Uses backtracking to count all possible solutions, stopping early if more than one is found.
+     *
+     * @param puzzle The puzzle grid to validate
+     * @returns True if puzzle has exactly one solution, false otherwise
+     */
+    private hasUniqueSolution(puzzle: number[][]): boolean {
+        let solutionCount = 0;
+
+        const countSolutions = (grid: number[][], pos: number): void => {
+            if (solutionCount > 1) return; // Early exit - already found multiple solutions
+
+            if (pos === 36) {
+                solutionCount++;
+                return;
             }
-        }
-        return values;
+
+            const row = Math.floor(pos / 6);
+            const col = pos % 6;
+
+            if (grid[row][col] !== 0) {
+                // Cell already filled, move to next
+                countSolutions(grid, pos + 1);
+                return;
+            }
+
+            // Try each number 1-6
+            for (let num = 1; num <= 6; num++) {
+                if (isValidPlacement(grid, row, col, num)) {
+                    grid[row][col] = num;
+                    countSolutions(grid, pos + 1);
+                    grid[row][col] = 0; // Backtrack
+                }
+            }
+        };
+
+        const gridCopy = puzzle.map(row => [...row]);
+        countSolutions(gridCopy, 0);
+        return solutionCount === 1;
     }
 
+    /**
+     * Creates a puzzle from a complete solution by strategically removing clues.
+     * Each clue removal is validated to ensure:
+     * 1. The puzzle still has a unique solution
+     * 2. The puzzle remains solvable using only logical techniques
+     *
+     * @param solution Complete Sudoku grid
+     * @param minClues Minimum number of clues to retain
+     * @returns Puzzle grid with some cells removed (set to 0)
+     */
+    private createPuzzleWithLogic(solution: number[][], minClues: number): number[][] {
+        const puzzle = solution.map(row => [...row]);
+        const allPositions = this.getAllPositions();
+        const shuffledPositions = this.shuffled(allPositions);
+
+        let cluesRemaining = 36;
+
+        for (const [row, col] of shuffledPositions) {
+            if (cluesRemaining <= minClues) break;
+
+            const originalValue = puzzle[row][col];
+            puzzle[row][col] = 0; // Try removing this clue
+
+            // Validation 1: Check if puzzle still has unique solution
+            if (!this.hasUniqueSolution(puzzle)) {
+                puzzle[row][col] = originalValue; // Restore - removal breaks uniqueness
+                continue;
+            }
+
+            // Validation 2: Check if puzzle is logically solvable
+            const cellGrid = convertToSudokuGrid(puzzle);
+            const solver = new LogicalSolver(cellGrid);
+            const result = solver.solveLogically();
+
+            if (!result.solved) {
+                puzzle[row][col] = originalValue; // Restore - removal makes it illogical
+                continue;
+            }
+
+            // Both validations passed - keep the clue removed
+            cluesRemaining--;
+        }
+
+        return puzzle;
+    }
+
+    /**
+     * Generates all cell positions (row, col) for the 6x6 grid.
+     */
+    private getAllPositions(): [number, number][] {
+        const positions: [number, number][] = [];
+        for (let row = 0; row < 6; row++) {
+            for (let col = 0; col < 6; col++) {
+                positions.push([row, col]);
+            }
+        }
+        return positions;
+    }
+
+    /**
+     * Fisher-Yates shuffle algorithm for randomizing arrays.
+     */
     private shuffled<T>(array: T[]): T[] {
         const shuffled = [...array];
         for (let i = shuffled.length - 1; i > 0; i--) {
@@ -135,69 +164,5 @@ export class SudokuGenerator {
             [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
         }
         return shuffled;
-    }
-
-    generatePuzzle(minGivens: number = 10): { puzzle: number[][], solution: number[][] } {
-        const values = new Map<string, string>();
-        for (const s of this.squares) {
-            values.set(s, this.digits);
-        }
-
-        for (const s of this.shuffled(this.squares)) {
-            const possibleDigits = values.get(s)!;
-            if (possibleDigits.length === 0) break;
-
-            const d = possibleDigits[Math.floor(Math.random() * possibleDigits.length)];
-            const result = this.assign(values, s, d);
-            if (result === false) {
-                break;
-            }
-
-            const filledSquares = this.squares.filter(s => values.get(s)!.length === 1);
-            const uniqueDigits = new Set(filledSquares.map(s => values.get(s)!));
-
-            if (filledSquares.length >= minGivens && uniqueDigits.size >= 4) {
-                const solution = this.valuesToGrid(values);
-                const puzzle = this.createPuzzleFromSolution(solution, minGivens);
-                return { puzzle, solution };
-            }
-        }
-
-        // If we didn't get a valid puzzle, try again
-        return this.generatePuzzle(minGivens);
-    }
-
-    private createPuzzleFromSolution(solution: number[][], numGivens: number): number[][] {
-        const puzzle: number[][] = solution.map(row => [...row]);
-        const positions = this.shuffled(this.squares);
-        let removed = 0;
-        const target = 36 - numGivens;
-
-        for (const pos of positions) {
-            if (removed >= target) break;
-            const row = Math.floor(this.squares.indexOf(pos) / 6);
-            const col = this.squares.indexOf(pos) % 6;
-            puzzle[row][col] = 0;
-            removed++;
-        }
-
-        return puzzle;
-    }
-
-    private valuesToGrid(values: Map<string, string>): number[][] {
-        const grid: number[][] = Array(6).fill(0).map(() => Array(6).fill(0));
-
-        for (let i = 0; i < this.squares.length; i++) {
-            const s = this.squares[i];
-            const row = Math.floor(i / 6);
-            const col = i % 6;
-            const value = values.get(s)!;
-
-            if (value.length === 1) {
-                grid[row][col] = parseInt(value);
-            }
-        }
-
-        return grid;
     }
 }

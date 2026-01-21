@@ -1,6 +1,8 @@
 import { Cell, Command } from './interfaces';
 import { FillCellCommand, ToggleNoteCommand, ClearCellCommand } from './commands';
 import { SudokuGenerator } from './sudoku-generator';
+import { LogicalSolver } from './sudoku-solver';
+import { getBlockCoordinates } from './sudoku-utils';
 
 export class Sudoku {
     private grid: Cell[][];
@@ -22,12 +24,16 @@ export class Sudoku {
     }
 
     private createInitialPuzzle(): { grid: Cell[][], solution: number[][] } {
-        // Commented out random generation for testing
-        // const generator = new SudokuGenerator();
-        // const { puzzle, solution } = generator.generatePuzzle(12);
+        // Generate a new puzzle (you can comment this out to use hard-coded puzzle)
+        const generator = new SudokuGenerator();
+        const { puzzle, solution } = generator.generatePuzzle(12);
 
-        // Hard-coded puzzle: 264100;100206;400000;001430;312560;540302
-        const puzzle = [
+        // Convert puzzle to Cell grid
+        const grid = puzzle.map(row => row.map(value => ({ value, notes: new Set<number>() })));
+        return { grid, solution };
+
+        // Hard-coded puzzle for testing: 264100;100206;400000;001430;312560;540302
+        /* const puzzle = [
             [2, 6, 4, 1, 0, 0],
             [1, 0, 0, 2, 0, 6],
             [4, 0, 0, 0, 0, 0],
@@ -44,6 +50,7 @@ export class Sudoku {
         const solution: number[][] = [];
 
         return { grid, solution };
+        */
     }
 
     private markGivenCells(): Set<string> {
@@ -258,15 +265,6 @@ export class Sudoku {
         });
     }
 
-    private getBlockCoordinates(row: number, col: number): { startRow: number; startCol: number } {
-        const blockRow = Math.floor(row / 2);
-        const blockCol = Math.floor(col / 3);
-        return {
-            startRow: blockRow * 2,
-            startCol: blockCol * 3
-        };
-    }
-
     private checkForErrors(): void {
         this.errorCells.clear();
 
@@ -292,7 +290,7 @@ export class Sudoku {
                 }
 
                 // Check block conflicts
-                const { startRow, startCol } = this.getBlockCoordinates(row, col);
+                const { startRow, startCol } = getBlockCoordinates(row, col);
                 for (let r = startRow; r < startRow + 2; r++) {
                     for (let c = startCol; c < startCol + 3; c++) {
                         if ((r !== row || c !== col) && this.grid[r][c].value === value) {
@@ -406,70 +404,6 @@ export class Sudoku {
         }
     }
 
-    private getMaskForNumber(num: number): Set<string> {
-        // Create a mask of all cells where this number CANNOT go
-        const mask = new Set<string>();
-
-        // For each existing instance of this number
-        for (let row = 0; row < 6; row++) {
-            for (let col = 0; col < 6; col++) {
-                if (this.grid[row][col].value === num) {
-                    // Mask the entire row
-                    for (let c = 0; c < 6; c++) {
-                        mask.add(`${row}-${c}`);
-                    }
-
-                    // Mask the entire column
-                    for (let r = 0; r < 6; r++) {
-                        mask.add(`${r}-${col}`);
-                    }
-
-                    // Mask the entire block
-                    const { startRow, startCol } = this.getBlockCoordinates(row, col);
-                    for (let r = startRow; r < startRow + 2; r++) {
-                        for (let c = startCol; c < startCol + 3; c++) {
-                            mask.add(`${r}-${c}`);
-                        }
-                    }
-                }
-            }
-        }
-
-        return mask;
-    }
-
-    private getInvertedMask(mask: Set<string>): Set<string> {
-        const inverted = new Set<string>();
-        for (let row = 0; row < 6; row++) {
-            for (let col = 0; col < 6; col++) {
-                const key = `${row}-${col}`;
-                if (!mask.has(key) && this.grid[row][col].value === 0) {
-                    inverted.add(key);
-                }
-            }
-        }
-        return inverted;
-    }
-
-    private checkUnitForSingleEmpty(unit: { row: number; col: number }[]): { row: number; col: number; value: number } | null {
-        const emptyCells = unit.filter(cell => this.grid[cell.row][cell.col].value === 0);
-        if (emptyCells.length === 1) {
-            const emptyCell = emptyCells[0];
-            const usedValues = new Set<number>();
-            for (const cell of unit) {
-                if (this.grid[cell.row][cell.col].value !== 0) {
-                    usedValues.add(this.grid[cell.row][cell.col].value);
-                }
-            }
-            for (let num = 1; num <= 6; num++) {
-                if (!usedValues.has(num)) {
-                    return { row: emptyCell.row, col: emptyCell.col, value: num };
-                }
-            }
-        }
-        return null;
-    }
-
     private hideHint(): void {
         this.hintCell = null;
         this.highlightedCells.clear();
@@ -486,132 +420,69 @@ export class Sudoku {
     private showHint(): void {
         this.hideHint();
 
-        // Priority 1: Check if any row, column, or block has only one empty cell
-        for (let row = 0; row < 6; row++) {
-            const rowCells = [];
-            for (let col = 0; col < 6; col++) {
-                rowCells.push({ row, col });
+        // Use LogicalSolver to find the next move
+        const solver = new LogicalSolver(this.grid);
+        const move = solver.findNextLogicalMove();
+
+        if (!move) {
+            // No hints available
+            const hintMessage = document.getElementById('hint-message');
+            const hintText = document.getElementById('hint-text');
+            if (hintMessage && hintText) {
+                hintText.textContent = 'No more hints available! The puzzle is complete.';
+                hintMessage.classList.add('visible');
             }
-            const hint = this.checkUnitForSingleEmpty(rowCells);
-            if (hint) {
-                // Highlight the entire row
+            this.renderGrid();
+            return;
+        }
+
+        // Apply highlighting based on technique
+        const { row, col, value, technique } = move;
+        const key = `${row}-${col}`;
+
+        if (technique === 'naked-single') {
+            // Find which unit (row/column/block) has only one empty cell and highlight it
+            const rowCells = Array.from({ length: 6 }, (_, c) => ({ row, col: c }));
+            const colCells = Array.from({ length: 6 }, (_, r) => ({ row: r, col }));
+            const { startRow, startCol } = getBlockCoordinates(row, col);
+            const blockCells = [];
+            for (let r = startRow; r < startRow + 2; r++) {
+                for (let c = startCol; c < startCol + 3; c++) {
+                    blockCells.push({ row: r, col: c });
+                }
+            }
+
+            // Determine which unit has only one empty cell
+            const rowEmpty = rowCells.filter(c => this.grid[c.row][c.col].value === 0);
+            const colEmpty = colCells.filter(c => this.grid[c.row][c.col].value === 0);
+            const blockEmpty = blockCells.filter(c => this.grid[c.row][c.col].value === 0);
+
+            if (rowEmpty.length === 1) {
+                rowCells.forEach(c => this.highlightedCells.add(`${c.row}-${c.col}`));
+                this.displayHint(row, col, value, 'row');
+            } else if (colEmpty.length === 1) {
+                colCells.forEach(c => this.highlightedCells.add(`${c.row}-${c.col}`));
+                this.displayHint(row, col, value, 'column');
+            } else if (blockEmpty.length === 1) {
+                blockCells.forEach(c => this.highlightedCells.add(`${c.row}-${c.col}`));
+                this.displayHint(row, col, value, 'block');
+            }
+        } else if (technique === 'hidden-single') {
+            // Highlight all cells with this number and the target cell
+            for (let r = 0; r < 6; r++) {
                 for (let c = 0; c < 6; c++) {
-                    this.highlightedCells.add(`${row}-${c}`);
-                }
-                this.displayHint(hint.row, hint.col, hint.value, 'row');
-                return;
-            }
-        }
-
-        for (let col = 0; col < 6; col++) {
-            const colCells = [];
-            for (let row = 0; row < 6; row++) {
-                colCells.push({ row, col });
-            }
-            const hint = this.checkUnitForSingleEmpty(colCells);
-            if (hint) {
-                // Highlight the entire column
-                for (let r = 0; r < 6; r++) {
-                    this.highlightedCells.add(`${r}-${col}`);
-                }
-                this.displayHint(hint.row, hint.col, hint.value, 'column');
-                return;
-            }
-        }
-
-        const rowGroups = [[0, 1], [2, 3], [4, 5]];
-        const colGroups = [[0, 1, 2], [3, 4, 5]];
-        for (const rowGroup of rowGroups) {
-            for (const colGroup of colGroups) {
-                const blockCells = [];
-                for (const row of rowGroup) {
-                    for (const col of colGroup) {
-                        blockCells.push({ row, col });
-                    }
-                }
-                const hint = this.checkUnitForSingleEmpty(blockCells);
-                if (hint) {
-                    // Highlight the entire block
-                    for (const row of rowGroup) {
-                        for (const col of colGroup) {
-                            this.highlightedCells.add(`${row}-${col}`);
-                        }
-                    }
-                    this.displayHint(hint.row, hint.col, hint.value, 'block');
-                    return;
-                }
-            }
-        }
-
-        // Priority 2: Check if any number has only one valid position
-        for (let num = 1; num <= 6; num++) {
-            const mask = this.getMaskForNumber(num);
-            const invertedMask = this.getInvertedMask(mask);
-
-            if (invertedMask.size === 1) {
-                const [key] = Array.from(invertedMask);
-                const [row, col] = key.split('-').map(Number);
-
-                // Highlight all cells with this number and the target cell
-                for (let r = 0; r < 6; r++) {
-                    for (let c = 0; c < 6; c++) {
-                        if (this.grid[r][c].value === num) {
-                            this.highlightedCells.add(`${r}-${c}`);
-                        }
-                    }
-                }
-                this.highlightedCells.add(key);
-
-                this.displayHint(row, col, num, 'number-placement');
-                return;
-            }
-        }
-
-        // Priority 3: Check if any cell has only one valid number
-        for (let row = 0; row < 6; row++) {
-            for (let col = 0; col < 6; col++) {
-                if (this.grid[row][col].value === 0) {
-                    const validNumbers: number[] = [];
-                    for (let num = 1; num <= 6; num++) {
-                        const mask = this.getMaskForNumber(num);
-                        const key = `${row}-${col}`;
-                        if (!mask.has(key)) {
-                            validNumbers.push(num);
-                        }
-                    }
-
-                    if (validNumbers.length === 1) {
-                        this.highlightedCells.add(`${row}-${col}`);
-                        this.displayHint(row, col, validNumbers[0], 'cell-elimination');
-                        return;
+                    if (this.grid[r][c].value === value) {
+                        this.highlightedCells.add(`${r}-${c}`);
                     }
                 }
             }
+            this.highlightedCells.add(key);
+            this.displayHint(row, col, value, 'number-placement');
+        } else if (technique === 'cell-elimination') {
+            // Highlight just the target cell
+            this.highlightedCells.add(key);
+            this.displayHint(row, col, value, 'cell-elimination');
         }
-
-        // No obvious hints found, suggest any valid move
-        for (let num = 1; num <= 6; num++) {
-            const mask = this.getMaskForNumber(num);
-            const invertedMask = this.getInvertedMask(mask);
-
-            if (invertedMask.size > 0) {
-                const keys = Array.from(invertedMask);
-                const randomKey = keys[Math.floor(Math.random() * keys.length)];
-                const [row, col] = randomKey.split('-').map(Number);
-                this.highlightedCells.add(randomKey);
-                this.displayHint(row, col, num, 'general');
-                return;
-            }
-        }
-
-        // No hints available
-        const hintMessage = document.getElementById('hint-message');
-        const hintText = document.getElementById('hint-text');
-        if (hintMessage && hintText) {
-            hintText.textContent = 'No more hints available! The puzzle is complete.';
-            hintMessage.classList.add('visible');
-        }
-        this.renderGrid();
     }
 
     private displayHint(row: number, col: number, value: number, hintType: string): void {
