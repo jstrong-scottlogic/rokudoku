@@ -7,6 +7,16 @@ import { LogicalSolver } from './sudoku-solver';
  * unique solutions and logical solvability.
  */
 export class SudokuGenerator {
+    private random: () => number;
+
+    /**
+     * Creates a new SudokuGenerator.
+     * @param randomFn Optional random number generator function. If not provided, uses Math.random()
+     */
+    constructor(randomFn?: () => number) {
+        this.random = randomFn || Math.random;
+    }
+
     /**
      * Generates a complete, valid Sudoku puzzle with the specified minimum number of clues.
      * The generated puzzle is guaranteed to have a unique solution and be solvable using
@@ -160,7 +170,7 @@ export class SudokuGenerator {
     private shuffled<T>(array: T[]): T[] {
         const shuffled = [...array];
         for (let i = shuffled.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
+            const j = Math.floor(this.random() * (i + 1));
             [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
         }
         return shuffled;

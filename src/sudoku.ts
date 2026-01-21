@@ -3,6 +3,7 @@ import { FillCellCommand, ToggleNoteCommand, ClearCellCommand } from './commands
 import { SudokuGenerator } from './sudoku-generator';
 import { LogicalSolver } from './sudoku-solver';
 import { getBlockCoordinates } from './sudoku-utils';
+import { mulberry32, dateToSeed, getTodayISO } from './seeded-rng';
 
 export class Sudoku {
     private grid: Cell[][];
@@ -14,18 +15,41 @@ export class Sudoku {
     private hintCell: { row: number; col: number } | null = null;
     private highlightedCells: Set<string> = new Set();
     private commandHistory: Command[] = [];
+    private onGridChange?: () => void;
+    private currentSeed: string;
 
-    constructor() {
-        const { grid, solution } = this.createInitialPuzzle();
+    constructor(seed?: string, initialState?: number[][], initialNotes?: Set<number>[][]) {
+        this.currentSeed = seed || getTodayISO();
+        const { grid, solution } = this.createInitialPuzzle(this.currentSeed);
         this.grid = grid;
         this.solution = solution;
+
+        // Mark given cells from the generated puzzle BEFORE applying state
         this.givenCells = this.markGivenCells();
+
+        // Apply state overrides if provided
+        if (initialState) {
+            this.applyStateOverride(initialState);
+        }
+
+        // Apply notes if provided
+        if (initialNotes) {
+            this.applyNotesOverride(initialNotes);
+        }
+
+        // Check for errors after state restoration
+        this.checkForErrors();
+
         this.init();
     }
 
-    private createInitialPuzzle(): { grid: Cell[][], solution: number[][] } {
-        // Generate a new puzzle (you can comment this out to use hard-coded puzzle)
-        const generator = new SudokuGenerator();
+    private createInitialPuzzle(seed: string): { grid: Cell[][], solution: number[][] } {
+        // Generate seeded random function
+        const numericSeed = dateToSeed(seed);
+        const randomFn = mulberry32(numericSeed);
+
+        // Generate puzzle with seeded RNG
+        const generator = new SudokuGenerator(randomFn);
         const { puzzle, solution } = generator.generatePuzzle(12);
 
         // Convert puzzle to Cell grid
@@ -63,6 +87,35 @@ export class Sudoku {
             }
         }
         return given;
+    }
+
+    public setOnGridChangeCallback(callback: () => void): void {
+        this.onGridChange = callback;
+    }
+
+    public getSeed(): string {
+        return this.currentSeed;
+    }
+
+    public getGrid(): Cell[][] {
+        return this.grid;
+    }
+
+    private applyStateOverride(state: number[][]): void {
+        for (let row = 0; row < 6; row++) {
+            for (let col = 0; col < 6; col++) {
+                // Override the value (this will override even puzzle cells)
+                this.grid[row][col].value = state[row][col];
+            }
+        }
+    }
+
+    private applyNotesOverride(notes: Set<number>[][]): void {
+        for (let row = 0; row < 6; row++) {
+            for (let col = 0; col < 6; col++) {
+                this.grid[row][col].notes = new Set(notes[row][col]);
+            }
+        }
     }
 
     private init(): void {
@@ -134,7 +187,12 @@ export class Sudoku {
     }
 
     private selectCell(row: number, col: number): void {
+        if (this.hintCell &&this.hintCell.row !== row && this.hintCell.col !== col) {
+            this.hideHint();
+        }
+
         if (this.givenCells.has(`${row}-${col}`)) {
+            this.renderGrid();
             return;
         }
 
@@ -338,6 +396,11 @@ export class Sudoku {
         this.checkForErrors();
         this.renderGrid();
         this.updateUndoButton();
+
+        // Notify listeners of grid change
+        if (this.onGridChange) {
+            this.onGridChange();
+        }
     }
 
     public undo(): void {
@@ -348,6 +411,11 @@ export class Sudoku {
             this.checkForErrors();
             this.renderGrid();
             this.updateUndoButton();
+
+            // Notify listeners of grid change
+            if (this.onGridChange) {
+                this.onGridChange();
+            }
         }
     }
 
@@ -415,10 +483,17 @@ export class Sudoku {
         if (hintText) {
             hintText.textContent = '';
         }
+        this.renderGrid();
     }
 
     private showHint(): void {
         this.hideHint();
+
+        const pencilToggle = document.getElementById('pencil-toggle');
+        if (pencilToggle) {
+            this.pencilMode = false;
+            pencilToggle.classList.toggle('active', this.pencilMode);
+        }
 
         // Use LogicalSolver to find the next move
         const solver = new LogicalSolver(this.grid);
